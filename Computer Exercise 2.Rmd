@@ -1,0 +1,480 @@
+---
+title: "Computer Exercise 2"
+author: "Linden James"
+date: "`r Sys.Date()`"
+output: pdf_document
+---
+
+### Set Up (code hidden)
+
+```{r setup, include=FALSE}
+# Formatting packages 
+knitr::opts_chunk$set(
+	echo = TRUE,
+	error = FALSE,
+	fig.align = "left",
+	fig.height = 3,
+	fig.width = 5,
+	message = FALSE,
+	warning = FALSE,
+	tidy = TRUE,
+	tidy.opts = list(width.cutoff = 60)
+)
+
+# Shows 6 sig figs 
+old <- options(pillar.sigfig = 6) 
+
+# To keep for future analyses 
+library(formatR)                # format R code
+library(tidyverse)              # data-cleaning commands
+library(dplyr)                  # data manipulation 
+library(descr)                  # pretty frequency tables 
+library(car)                    # recode variables 
+library(haven)                  # read Stata datasets 
+library(gmodels)                # pretty crosstables 
+
+# Clear working space by removing all previous objects 
+rm(list = ls(all = TRUE)) 
+```
+
+### Part I: Original Measures - Frequency Distributions and Univariate Stats
+
+##### Step 1: Load data and variables of interest. Standardize the direction of the variables for clarity, if needed.
+
+```{r}
+# Use read_dta from the haven package to access the gss24 dataset 
+gss24 <- read_dta("/Users/linde/OneDrive/Desktop/Columbia/RStudio/QuantPol/2024_stata/2024/GSS2024.dta")
+
+# Creates a new dataset with just the variables I'm interested in 
+GSS <- gss24[,c("sprtprsn", "attend")] 
+
+# Standardize the direction of the variables. Since sprtprsn has "1" as its HIGHEST value, while attend has "0" as its LOWEST value, I can just reverse the direction of sprtprsn using car::recode: 
+GSS$sprtprsn_rev <- car::recode(as.numeric(GSS$sprtprsn), 
+                                "1=4; 2=3; 3=2; 4=1; else=NA")
+```
+
+##### Step 2: Create frequency distributions.
+
+```{r echo = TRUE, eval = FALSE}
+# attribute() lets me access the metadata, such as the description of the variable ("label") and the value labels ("labels"). It allows me to see what numbers correspond to what categories, and is useful to refer back to. Because it references the original data, I do NOT use sprtprsn_rev. I only use that when doing analysis. 
+
+# The output is wrapped in a list format to keep everything more compact and organized. 
+
+list(
+  attributes(GSS$sprtprsn)$label,
+  attributes(GSS$sprtprsn)$labels)
+
+list(
+  attributes(GSS$attend)$label,
+  attributes(GSS$attend)$labels) 
+```
+
+##### The output of the above chunk is quite large, since it's producing 6 things at once: the descriptive labels, value labels, and frequency distributions for both variables of interest. I am attaching a screenshot below for future reference.
+
+![](images/clipboard-1305915280.png){width="500"}
+
+##### Having all of that information is useful to refer back to. For the sake of the assignment, though, only 2 outputs are needed: the frequency distributions for each variable. Thus, I will isolate the code for that below:
+
+```{r}
+original_spirit_freq <- descr::freq(ordered(GSS$sprtprsn_rev), plot = F) # notice I used sprtprsn_rev 
+original_attend_freq <- descr::freq(ordered(GSS$attend), plot = F)
+
+print(original_spirit_freq) 
+print(original_attend_freq)
+```
+
+##### Step 3: Univariate statistics on both variables.
+
+```{r}
+# Both of my variables are ordinal, so I will look at mode, median, quantile, and standard deviation. When my variables are dichotomized in the next section, it will be more meaningful to look at the mean. 
+
+# Mode 
+# The mode can be found by looking at the frequency distribution. For sprtprsn, the mode is "2", representing "moderately spiritual". For attend, the mode is "0", representing "never". 
+
+# Median 
+median(GSS$sprtprsn_rev, na.rm=TRUE)
+median(GSS$attend, na.rm=TRUE) 
+# The median value for sprtprsn happens to be the same as its mode. The median value for attend is "2", representing "about once or twice a year". 
+
+# Quantile 
+quantile(GSS$sprtprsn_rev, probs = c(0.25, 0.5, 0.75), na.rm=TRUE)
+quantile(GSS$attend, probs = c(0.25, 0.5, 0.75), na.rm=TRUE)
+
+# Standard Deviation 
+sd(GSS$sprtprsn_rev, na.rm=TRUE)
+sd(GSS$attend, na.rm=TRUE)
+```
+
+### Part II: Collapsed Measures - Frequency Distributions and Univariate Stats
+
+##### While my 2 variables don't have an outrageous number of categories, I'm including this code here for easy future reference. Generally, analysis should proceed in the following order: original measures, collapsed measures, dichotomized measures.
+
+##### Collapsing a variable just means making it into fewer categories. In this sense, dichotomizing is just a specific type of collapsing: collapsing into 2 categories. Both use car::recode.
+
+##### When collapsing variables, it's best to also include a codebook as to what each of the codes represents. For example, I will now collapse sprtprsn_rev and attend into 3 categories, each:
+
+##### sprtprsn_rev_3cat:
+
+-   1 –\> 1 = very spiritual
+
+-   2 –\> 2 = moderately spiritual
+
+-   3 or 4 –\> 3 = not really spiritual
+
+##### attend_3cat:
+
+-   0, 1, 2 –\> 1 = rarely
+
+-   3, 4, 5 –\> 2 = sometimes
+
+-   6, 7, 8 –\> 3 = often
+
+##### Step 1) Recode into collapsed measures.
+
+```{r}
+# Collapse sprtprsn_rev: 1-2 = Not really, 3 = Moderately, 4 = Very 
+GSS$sprtprsn_3cat <- car::recode(as.numeric(GSS$sprtprsn_rev), 
+                                 "1:2=1; 3=2; 4=3; else=NA")
+
+
+# Collapse attend: 0-2 = Rarely, 3-5 = Sometimes, 6-8 = Often 
+GSS$attend_3cat <- car::recode(as.numeric(GSS$attend),
+                               "0:2=1; 3:5=2; 6:8=3; else=NA")  
+
+```
+
+##### Step 2) Create frequency distributions on those collapsed measured.
+
+```{r}
+cat3_spirit_freq <- descr::freq(ordered(GSS$sprtprsn_3cat), plot = F) # notice I used sprtprsn_rev 
+cat3_attend_freq <- descr::freq(ordered(GSS$attend_3cat), plot = F)
+
+print(cat3_spirit_freq) 
+print(cat3_attend_freq)
+```
+
+##### Step 3) Perform univariate statistics on those collapsed measured.
+
+```{r}
+# Mode 
+# The frequency table shows that the mode for the collapsed sprtprsn is "not really". For attend, it is "rarely". 
+
+# Median 
+median(GSS$sprtprsn_3cat, na.rm=TRUE)
+median(GSS$attend_3cat, na.rm=TRUE) 
+# The median value for sprtprsn is "1", representing "Not really spiritual". The median value for attend is "1", representing "Rarely". 
+
+# Quantile 
+quantile(GSS$sprtprsn_3cat, probs = c(0.25, 0.5, 0.75), na.rm=TRUE)
+quantile(GSS$attend_3cat, probs = c(0.25, 0.5, 0.75), na.rm=TRUE)
+
+# Standard Deviation 
+sd(GSS$sprtprsn_3cat, na.rm=TRUE)
+sd(GSS$attend_3cat, na.rm=TRUE)
+```
+
+### Part III: Dichotomized Measures - Frequency Distributions and Univariate Stats
+
+##### Step 1) Recode original measures into dichotomous ones.
+
+```{r}
+# Dichotomize sprtprsn_rev: 1-3 = 0 (low spiritual), 4 = 1 (high spiritual)
+GSS$sprtprsn_bin <- car::recode(as.numeric(GSS$sprtprsn_rev), "1:3=0; 4=1; else=NA")
+
+# Dichotomize attend: 0–5 = 0 (less frequent), 6–8 = 1 (more frequent)
+GSS$attend_bin <- car::recode(as.numeric(GSS$attend), "0:5=0; 6:8=1; else=NA")
+```
+
+##### Step 2) Create frequency distributions on those dichotomous measures.
+
+```{r}
+dich_spirit_freq <- descr::freq(GSS$sprtprsn_bin, plot = FALSE)
+dich_attend_freq <- descr::freq(GSS$attend_bin, plot = FALSE)
+
+print(dich_spirit_freq)
+print(dich_attend_freq)
+```
+
+##### Step 3) Perform univariate statistics on those dichotomous measures.
+
+```{r}
+# Mode 
+# The frequency table shows that the mode for the collapsed sprtprsn is "low spirituality". For attend, it is "less frequent". 
+
+# Median 
+median(GSS$sprtprsn_bin, na.rm=TRUE)
+median(GSS$attend_bin, na.rm=TRUE) 
+# The median value for sprtprsn is "0", representing "low spirituality". The median value for attend is "0", representing "less frequent". 
+
+# Quantile 
+quantile(GSS$sprtprsn_bin, probs = c(0.25, 0.5, 0.75), na.rm=TRUE)
+quantile(GSS$attend_bin, probs = c(0.25, 0.5, 0.75), na.rm=TRUE)
+
+# Standard Deviation 
+sd(GSS$sprtprsn_bin, na.rm=TRUE)
+sd(GSS$attend_bin, na.rm=TRUE)
+```
+
+### Part IV: Bivariate Statistics
+
+##### There are 5 different measures I will look at here. 4 will be on the dichotomized variables, sprtprsn_bin and attend_bin. 1 will be on non-dichotomous variables, sprtprsn_3cat and attend_3cat. This is becayse for dichotomous variables, the mean of the variable is *numerically equal* to the proportion of cases coded 1. For example, if 60% are coded 1 and 40% are coded 0, the mean = 0.6 (which is the proportion). So, the difference in means is the same as the difference in proportions. At the end, I will include a code chunk for difference in means and difference in proportions for sprtprsn_3cat and attend_3cat.
+
+1.  Crosstab
+
+2.  Difference in means/proportions
+
+3.  95% confidence interval
+
+4.  T test (of the difference in means)
+
+5.  Difference in means + difference in proportions for non-dichotomous variables
+
+##### Measure 1: Crosstab.
+
+```{r}
+gmodels::CrossTable(GSS$sprtprsn_rev, GSS$attend, 
+                    digits=2, prop.t=FALSE, prop.chisq=FALSE, prop.c=FALSE, format="SPSS")
+```
+
+```{r}
+gmodels::CrossTable(GSS$sprtprsn_bin, GSS$attend_bin, 
+                    digits=2, prop.t=FALSE, prop.chisq=FALSE, prop.c=FALSE, format="SPSS")
+```
+
+##### Measure 2: Difference in means/proportions.
+
+```{r}
+# Proportion of high spirituality in each attendance group
+p0 <- mean(GSS$sprtprsn_bin[GSS$attend_bin == 0], na.rm=TRUE)
+p1 <- mean(GSS$sprtprsn_bin[GSS$attend_bin == 1], na.rm=TRUE)
+n0 <- sum(!is.na(GSS$sprtprsn_bin) & GSS$sprtprsn_bin == 0 & !is.na(GSS$attend_bin))
+n1 <- sum(!is.na(GSS$sprtprsn_bin) & GSS$sprtprsn_bin == 1 & !is.na(GSS$attend_bin))
+
+diff <- p1 - p0
+se <- sqrt(p0*(1-p0)/n0 + p1*(1-p1)/n1)
+z <- diff / se
+p_value <- 2 * (1 - pnorm(abs(z)))
+
+cat("Difference in proportions:", diff, "\n")
+cat("Standard error:", se, "\n")
+cat("z-statistic:", z, "\n")
+cat("p-value:", signif(p_value, 3), "\n")
+```
+
+```{r}
+# Means for each group
+mean_spirit_attend0 <- mean(GSS$sprtprsn_bin[GSS$attend_bin == 0], na.rm=TRUE)
+mean_spirit_attend1 <- mean(GSS$sprtprsn_bin[GSS$attend_bin == 1], na.rm=TRUE)
+diff_means <- mean_spirit_attend1 - mean_spirit_attend0
+
+cat("Mean spirituality for attendance=Less frequent:", mean_spirit_attend0, "\n")
+cat("Mean spirituality for attendance=More frequent:", mean_spirit_attend1, "\n")
+cat("Difference in means:", diff_means, "\n")
+
+# T-test for difference in means
+t_test_result <- t.test(GSS$sprtprsn_bin ~ GSS$attend_bin)
+print(t_test_result)
+```
+
+```{r}
+# Difference in the means 
+mean0 <- mean(GSS$attend_bin[GSS$sprtprsn_bin == 0], na.rm=TRUE)
+mean1 <- mean(GSS$attend_bin[GSS$sprtprsn_bin == 1], na.rm=TRUE)
+diff_means <- mean1 - mean0
+
+cat("Mean (attendance=More frequent) for spirituality=Low:", mean0, "\n")
+cat("Mean (attendance=More frequent) for spirituality=High:", mean1, "\n")
+cat("Difference in means (proportions):", diff_means, "\n")
+
+
+
+# Standard error in the difference 
+n0 <- sum(!is.na(GSS$sprtprsn_bin) & GSS$sprtprsn_bin == 0 & !is.na(GSS$attend_bin))
+n1 <- sum(!is.na(GSS$sprtprsn_bin) & GSS$sprtprsn_bin == 1 & !is.na(GSS$attend_bin))
+sd0 <- sd(as.numeric(GSS$attend_bin)[GSS$sprtprsn_bin == 0], na.rm=TRUE)
+sd1 <- sd(as.numeric(GSS$attend_bin)[GSS$sprtprsn_bin == 1], na.rm=TRUE)
+se_diff <- sqrt((sd0^2/n0) + (sd1^2/n1))
+
+cat("Standard error of difference:", se_diff, "\n")
+```
+
+```{r}
+n1
+```
+
+```{r}
+# What the instructions actually want 
+# Calculate proportions of high spirituality for each attendance group
+p0 <- mean(GSS$sprtprsn_bin[GSS$attend_bin == 0], na.rm=TRUE)
+p1 <- mean(GSS$sprtprsn_bin[GSS$attend_bin == 1], na.rm=TRUE)
+
+# Count of cases in each group (mask out NAs properly)
+n0 <- sum(!is.na(GSS$sprtprsn_bin) & GSS$sprtprsn_bin == 0 & !is.na(GSS$attend_bin))
+n1 <- sum(!is.na(GSS$sprtprsn_bin) & GSS$sprtprsn_bin == 1 & !is.na(GSS$attend_bin))
+
+# Difference in proportions
+diff <- p1 - p0
+
+# Standard error for the difference
+se <- sqrt(p0 * (1 - p0) / n0 + p1 * (1 - p1) / n1)
+
+# Z-statistic
+z <- diff / se
+
+# p-value
+p_value <- 2 * (1 - pnorm(abs(z)))
+
+# Print results (show tiny p-values in scientific notation)
+cat("Proportion 'highly spiritual' (low attendance):", p0, "\n")
+cat("Proportion 'highly spiritual' (high attendance):", p1, "\n")
+cat("Difference in proportions:", diff, "\n")
+cat("Standard error:", se, "\n")
+cat("z-statistic:", z, "\n")
+cat("p-value:", format(p_value, scientific = TRUE, digits = 3), "\n")
+```
+
+##### Measure 3: 95% confidence interval.
+
+```{r}
+ci_lower <- diff_means - 1.96 * se_diff
+ci_upper <- diff_means + 1.96 * se_diff
+
+cat("95% CI: [", ci_lower, ",", ci_upper, "]\n") 
+```
+
+##### Measure 4: T test.
+
+```{r}
+t_test_result <- t.test(as.numeric(GSS$attend_bin) ~ GSS$sprtprsn_bin)
+print(t_test_result)
+
+# The reason that the confidence interval is different from the one abvove is because the order of operations was switched. Both are correct - just swap the positions of the upper and lower bounds and multiply by -1 to get the same result. 
+```
+
+```{r}
+# t test for dichotomized 
+# Means for each attendance group
+mean0 <- mean(GSS$sprtprsn_bin[GSS$attend_bin == 0], na.rm=TRUE)
+mean1 <- mean(GSS$sprtprsn_bin[GSS$attend_bin == 1], na.rm=TRUE)
+
+# Difference in means
+diff_means <- mean1 - mean0
+
+# Standard deviations
+sd0 <- sd(GSS$sprtprsn_bin[GSS$attend_bin == 0], na.rm=TRUE)
+sd1 <- sd(GSS$sprtprsn_bin[GSS$attend_bin == 1], na.rm=TRUE)
+
+# Sample sizes
+n0 <- sum(!is.na(GSS$sprtprsn_bin) & GSS$attend_bin == 0 & !is.na(GSS$attend_bin))
+n1 <- sum(!is.na(GSS$sprtprsn_bin) & GSS$attend_bin == 1 & !is.na(GSS$attend_bin))
+
+# Standard error of the difference in means
+se_diff <- sqrt((sd0^2 / n0) + (sd1^2 / n1))
+
+# 95% confidence interval
+ci_lower <- diff_means - 1.96 * se_diff
+ci_upper <- diff_means + 1.96 * se_diff
+
+# t-statistic
+t_stat <- diff_means / se_diff
+
+# Degrees of freedom (Welch-Satterthwaite approx)
+df_num <- (sd0^2 / n0 + sd1^2 / n1)^2
+df_denom <- ((sd0^2 / n0)^2 / (n0 - 1)) + ((sd1^2 / n1)^2 / (n1 - 1))
+df <- df_num / df_denom
+
+# p-value
+p_t <- 2 * (1 - pt(abs(t_stat), df))
+
+# Print results
+cat("Mean spirituality (low attendance):", mean0, "\n")
+cat("Mean spirituality (high attendance):", mean1, "\n")
+cat("Difference in means:", diff_means, "\n")
+cat("Standard error:", se_diff, "\n")
+cat("95% CI: [", ci_lower, ",", ci_upper, "]\n")
+cat("t-statistic:", t_stat, "\n")
+cat("Degrees of freedom:", df, "\n")
+cat("p-value:", format(p_t, scientific = TRUE, digits = 3), "\n")
+```
+
+```{r}
+# For original full categorical measures - mean1 vs. mean2 
+mean0 <- mean(GSS$sprtprsn_3cat[GSS$attend_3cat == 1], na.rm=TRUE)
+mean1 <- mean(GSS$sprtprsn_3cat[GSS$attend_3cat == 2], na.rm=TRUE)  # adjust groupings as needed
+
+diff_means <- mean1 - mean0
+sd0 <- sd(GSS$sprtprsn_3cat[GSS$attend_3cat == 1], na.rm=TRUE)
+sd1 <- sd(GSS$sprtprsn_3cat[GSS$attend_3cat == 2], na.rm=TRUE)
+n0 <- sum(!is.na(GSS$sprtprsn_3cat) & GSS$attend_3cat == 1 & !is.na(GSS$attend_3cat))
+n1 <- sum(!is.na(GSS$sprtprsn_3cat) & GSS$attend_3cat == 2 & !is.na(GSS$attend_3cat))
+
+se_diff <- sqrt((sd0^2 / n0) + (sd1^2 / n1))
+t_stat <- diff_means / se_diff
+
+cat("Mean spirituality (less frequently attend):", mean0, "\n")
+cat("Mean spirituality (more frequently attend):", mean1, "\n")
+cat("Difference in means:", diff_means, "\n")
+cat("Standard error:", se_diff, "\n")
+cat("t-statistic:", t_stat, "\n")
+```
+
+```{r}
+# For original full categorical measures - mean1 vs. mean3 
+mean0 <- mean(GSS$sprtprsn_3cat[GSS$attend_3cat == 1], na.rm=TRUE)
+mean1 <- mean(GSS$sprtprsn_3cat[GSS$attend_3cat == 3], na.rm=TRUE)  # adjust groupings as needed
+
+diff_means <- mean1 - mean0
+sd0 <- sd(GSS$sprtprsn_3cat[GSS$attend_3cat == 1], na.rm=TRUE)
+sd1 <- sd(GSS$sprtprsn_3cat[GSS$attend_3cat == 3], na.rm=TRUE)
+n0 <- sum(!is.na(GSS$sprtprsn_3cat) & GSS$attend_3cat == 1 & !is.na(GSS$attend_3cat))
+n1 <- sum(!is.na(GSS$sprtprsn_3cat) & GSS$attend_3cat == 3 & !is.na(GSS$attend_3cat))
+
+se_diff <- sqrt((sd0^2 / n0) + (sd1^2 / n1))
+t_stat <- diff_means / se_diff
+
+cat("Mean spirituality (less frequently attend):", mean0, "\n")
+cat("Mean spirituality (more frequently attend):", mean1, "\n")
+cat("Difference in means:", diff_means, "\n")
+cat("Standard error:", se_diff, "\n")
+cat("t-statistic:", t_stat, "\n")
+```
+
+Formula:
+
+$$ T = \frac{(Y_1 - Y_5)}{S_{\bar{Y}_1 - \bar{Y}_5}} $$
+
+Therefore:
+
+$$ T = (3.908088 - 3.526042) / 0.08365189 = 4.567093 $$
+
+Since \|4.57\| \> 1.96, T \> t, we reject the null hypothesis ($H_0$: difference = 0).
+
+##### Measure 5: Difference in means + difference in proportions for non-dichotomous variables.
+
+```{r}
+# Mean attendance (as numeric) by spirituality group (3 categories)
+GSS %>%
+  group_by(sprtprsn_3cat) %>%
+  summarise(mean_attend = mean(as.numeric(attend_3cat), na.rm=TRUE), 
+            sd_attend = sd(as.numeric(attend_3cat), na.rm=TRUE), 
+            n = sum(!is.na(attend_3cat))) #  can do the same for spirituality by attendance group if needed 
+
+
+
+# Proportions 
+# Suppose:
+#     p1 = proportion of high attendance in Low/Medium spirituality
+#     p2 = proportion of high attendance in High spirituality
+
+p1 <- mean(as.numeric(GSS$attend_bin)[GSS$sprtprsn_bin == 0], na.rm=TRUE)
+p2 <- mean(as.numeric(GSS$attend_bin)[GSS$sprtprsn_bin == 1], na.rm=TRUE)
+n1 <- sum(!is.na(GSS$sprtprsn_bin) & GSS$sprtprsn_bin == 0 & !is.na(GSS$attend_bin))
+n2 <- sum(!is.na(GSS$sprtprsn_bin) & GSS$sprtprsn_bin == 1 & !is.na(GSS$attend_bin))
+
+# Standard error
+se <- sqrt(p1*(1-p1)/n1 + p2*(1-p2)/n2)
+diff <- p2 - p1
+
+cat("Difference in proportions:", diff, "\n")
+cat("Standard error:", se, "\n")
+```

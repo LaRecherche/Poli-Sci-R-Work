@@ -1,0 +1,239 @@
+---
+title: "Paper 3: Various Analyses, Mainly Related to Religion"
+author: "Linden James"
+date: "`r Sys.Date()`"
+output: pdf_document
+---
+
+### Set Up
+
+```{r setup, include=FALSE}
+# Formatting packages 
+knitr::opts_chunk$set(
+	echo = TRUE,
+	error = TRUE,
+	fig.align = "left",
+	fig.height = 3,
+	fig.width = 5,
+	message = FALSE,
+	warning = FALSE,
+	tidy = TRUE,
+	tidy.opts = list(width.cutoff = 60)
+)
+
+# Shows 6 sig figs 
+old <- options(pillar.sigfig = 6) 
+
+# To keep for future analyses 
+library(formatR)                # format R code
+library(tidyverse)              # data-cleaning commands
+library(dplyr)                  # data manipulation 
+library(descr)                  # pretty frequency tables 
+library(car)                    # recode variables 
+library(haven)                  # read Stata datasets 
+library(gmodels)                # pretty crosstables 
+library(RColorBrewer)           # colorblind friendly palettes 
+
+# Clear working space by removing all previous objects 
+rm(list = ls(all = TRUE)) 
+```
+
+### Analysis 1 - Age (Ratio) vs. \# of Siblings (Ratio)
+
+##### Step 1 - Data Prep:
+
+```{r}
+# Use read_dta from the haven package to access the gss24 dataset  
+gss24 <- read_dta("/Users/linde/OneDrive/Desktop/Columbia/RStudio/QuantPol/2024_stata/2024/GSS2024.dta") 
+
+# Create a new dataset with just the variables I'm interested 
+# in, plus cohort for scatter plot visualization purposes   
+GSS_1 <- gss24[,c("sibs", "age", "cohort")]  
+```
+
+```{r echo = TRUE, eval = FALSE}
+# Display codebook 
+list(   
+  attributes(GSS_1$sibs)$label,   
+  attributes(GSS_1$sibs)$labels)  
+
+list(   
+  attributes(GSS_1$age)$label,   
+  attributes(GSS_1$age)$labels) 
+```
+
+![](images/clipboard-3205155515.png){width="500"}
+
+```{r}
+# Create frequency distributions 
+sibs_1 <- descr::freq(ordered(GSS_1$sibs), plot = F)  
+age_1 <- descr::freq(ordered(GSS_1$age), plot = F)
+
+print(sibs_1) 
+print(age_1)
+```
+
+##### Step 2 - Scatter Plot:
+
+```{r}
+ggplot(data = GSS_1, aes(x = GSS_1$age, y = GSS_1$sibs, col = haven::as_factor(cohort))) + 
+  geom_jitter(size = 1, alpha = 0.7) +
+  theme_minimal() + 
+  theme(legend.position = "none") + 
+  labs(
+    title = "Scatter Plot of Age vs. # of Siblings", 
+    caption = "Data from 2024 NORC GSS", 
+    x = "Age", 
+    y = "Number of Siblings"
+  )
+
+# Colors mapped to cohort variable because I'm lazy didn't want to make separate bins for 
+# each generation. 
+```
+
+##### Step 3 - Standardized Regression Coefficients:
+
+```{r}
+# Keeping standardization code here for future reference
+
+# Z scale data <- also subtracts mean and divides by stdev, but less code :D 
+GSS_1$sibs_std <- scale(GSS_1$sibs) 
+GSS_1$age_std <- scale(GSS_1$age)
+
+# Calculate coefficients (NOT standardized)
+summary(lm(sibs ~ age, data = GSS_1))
+```
+
+##### Step 5 - Correlation:
+
+```{r}
+# Calculate Pearson correlation (is the ~same as the 
+# age_std estimate bc this is a simple regression)
+cor(x = GSS_1$age, y = GSS_1$sibs, use = "complete.obs") 
+```
+
+### Analysis 2 - Frequency of Non-Institutional Religious Activity vs. Frequency of Prayer (dichotomized)
+
+##### Step 1 - Data Prep:
+
+```{r}
+# Create a new dataset with just the variables I'm interested in  
+GSS_2 <- gss24[,c("pray", "relactiv")] 
+
+# Standardize the direction of the variables. 
+# Since pray has "1" as its HIGHEST value, while 
+# relactiv has "1" as its LOWEST value, I can just 
+# reverse the direction of pray using car::recode:  
+GSS_2$pray_rev <- car::recode(as.numeric(GSS_2$pray),                               
+                                "1=6; 2=5; 3=4; 4=3; 5=2; 6=1; else=NA")
+```
+
+```{r}
+# Display codebook 
+list(   
+  attributes(GSS_2$pray)$label,   
+  attributes(GSS_2$pray)$labels)  
+
+list(   
+  attributes(GSS_2$relactiv)$label,   
+  attributes(GSS_2$relactiv)$labels)
+```
+
+![](images/clipboard-902214585.png){width="500"}
+
+```{r}
+# Create frequency distributions 
+pray_2 <- descr::freq(ordered(GSS_2$pray_rev), plot = F)  
+relactiv_2 <- descr::freq(ordered(GSS_2$relactiv), plot = F)
+
+print(pray_2) 
+print(relactiv_2)
+```
+
+##### Step 2 - Dichotomize:
+
+```{r}
+# Dichotomize pray_rev: 1:2 = 0 (low frequency pray), 3:6 = 1 (high frequency pray)
+GSS_2$pray_bin <- car::recode(as.numeric(GSS_2$pray_rev), "1:2=0; 3:6=1; else=NA")
+
+# Dichotomize relactiv: 1:5 = 0 (less frequent activity), 6:11 = 1 (more frequent activity)
+GSS_2$relactiv_bin <- car::recode(as.numeric(GSS_2$relactiv), "1:5=0; 6:11=1; else=NA")
+```
+
+##### Step 3 - Crosstab:
+
+```{r}
+CrossTable(GSS_2$relactiv_bin, GSS_2$pray_bin, digits=2, prop.t = F, 
+           prop.chisq = F, prop.c = T, prop.r = F, format = 'SPSS') 
+
+# Difference in proportions: 
+active_pray <- (458/479)*100 
+nonactive_pray <- (1737/2752)*100 
+diff_2 <- active_pray - nonactive_pray
+cat("Of the people who are religiously active,", active_pray, "percent pray regularly. Of the people who are NOT religiously active,", nonactive_pray, "percent pray regularly. Thus, the percentage difference is", diff_2, ".")
+```
+
+##### Step 5 - Non-Standardized Regression Coefficients:
+
+```{r}
+summary(lm(pray_bin ~ relactiv_bin, data = GSS_2)) 
+
+# Girl help what is this. Very low p value but a low R squared as well?? 
+# So I basically just have a big sample size but there's very weak linear 
+# correlation between the variables... 
+```
+
+### Analysis 3 - Employment Status (nominal) vs. Frequency of Prayer (ordinal)
+
+##### Step 1 - Data Prep:
+
+```{r}
+# Create a new dataset with just the variables I'm interested in  
+GSS_3 <- gss24[,c("pray", "wrkstat")]  
+```
+
+```{r}
+# Display codebook 
+list(   
+  attributes(GSS_3$pray)$label,   
+  attributes(GSS_3$pray)$labels)  
+
+list(   
+  attributes(GSS_3$wrkstat)$label,   
+  attributes(GSS_3$wrkstat)$labels)
+
+# Keep the direction of the pray variable from Analysis 2 
+# because that's how my brain views the variable now, even though 
+# wrkstat has no meaningful hierarchy that could be in opposition 
+# to pray's ordering. 
+GSS_3$pray_rev <- car::recode(as.numeric(GSS_3$pray),                               
+                                "1=6; 2=5; 3=4; 4=3; 5=2; 6=1; else=NA")
+```
+
+![](images/clipboard-1397183665.png){width="500"}
+
+```{r}
+# Create frequency distributions 
+pray_3 <- descr::freq(ordered(GSS_3$pray_rev), plot = F)  
+wrkstat_3 <- descr::freq(ordered(GSS_3$wrkstat), plot = F)
+
+print(pray_3) 
+print(wrkstat_3)
+```
+
+##### Step 2 - Means Comparison:
+
+```{r}
+GSS_3 %>% 
+  group_by(wrkstat) %>%
+  summarise(mean=mean(na.omit(pray_rev), digits = 6), sd=sd(na.omit(pray_rev)), freq=length(na.omit(pray_rev)))
+```
+
+##### Step 3 - Dummy Regression
+
+```{r}
+# Chose "5" (retired) as my baseline because I am interested in 
+# seeing how an INCREASE in work obligations affects frequency of prayer. 
+
+summary(lm(GSS_3$pray_rev ~ relevel(as.factor(GSS_3$wrkstat), "5")))
+```

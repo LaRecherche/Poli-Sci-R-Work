@@ -1,0 +1,194 @@
+---
+title: "POLS GU4710 Paper 4"
+author: "Linden James"
+date: "`r Sys.Date()`"
+output: pdf_document
+---
+
+### Set Up
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+	echo = TRUE,
+	error = TRUE,
+	fig.align = "left",
+	fig.height = 3,
+	fig.width = 5,
+	message = FALSE,
+	warning = FALSE,
+	tidy = TRUE,
+	tidy.opts = list(width.cutoff = 60)
+)
+# Shows 6 sig figs 
+old <- options(pillar.sigfig = 6) 
+
+# To keep for future analyses 
+library(formatR)                # format R code
+library(tidyverse)              # data-cleaning commands
+library(dplyr)                  # data manipulation 
+library(descr)                  # pretty frequency tables 
+library(car)                    # recode variables 
+library(haven)                  # read Stata datasets 
+library(gmodels)                # pretty crosstables 
+library(RColorBrewer)           # colorblind friendly palettes 
+```
+
+### Part I: Data Organization
+
+##### Step 1: Load data and variables of interest.
+
+```{r}
+# Access the gss24 dataset  
+gss24 <- read_dta("/Users/linde/OneDrive/Desktop/Columbia/RStudio/QuantPol/2024_stata/2024/GSS2024.dta")  
+
+# Create a new dataset with just the variables I'm interested in  
+GSS <- gss24[,c("sprtprsn", "attend", "wrkstat")]   
+```
+
+##### Step 2: Recode variables of interest.
+
+When recoding, I had to make a controversial decision: how to recode "keeping house" (wrkstat == 7)? Prof. Shapiro told me that if there was no strong correlation between "keeping house" and the other variables, that I could code it however I wanted. So, I checked for correlation:
+
+```{r}
+# Create subset 
+keep_house <- as.integer(GSS$wrkstat == 7)
+
+# Convert type to avoid errors 
+sprtprsn_test <- if (is.factor(GSS$sprtprsn)) as.numeric(as.character(GSS$sprtprsn)) else as.numeric(GSS$sprtprsn)
+attend_test <- if (is.factor(GSS$attend)) as.numeric(as.character(GSS$attend)) else as.numeric(GSS$attend)
+
+# Find correlation while avoiding NAs 
+cat("correlation with sprtprsn:", cor(keep_house, sprtprsn_test, use = "complete.obs", method = "spearman"), "correlation with attend:", cor(keep_house, attend_test, use = "complete.obs", method = "spearman"))
+```
+
+The correlations are very weak, meaning I can recode it as I like. Here is my new codebook:
+
+sprtprsn_bin:
+
+-   3 (somewhat spiritual) and 4 (not spiritual at all) –\> 1 (low spiritual)
+
+-   2 (moderately spiritual) –\> 2 (mid spiritual)
+
+-   1 (very spiritual) –\> 3 (high spiritual)
+
+attend_bin:
+
+-   0 (never), 1 (less than once a year), and 2 (about once or twice a year) –\> 1 (low attend)
+
+-   3 (several times a year), 4 (about once a month), and 5 (2-3 times a month) –\> 2 (mid attend)
+
+-   6 (nearly every week), 7 (every week), and 8 (several times a week) –\> 3 (high attend)
+
+wrkstat_bin:
+
+-   1 (working full-time) and 7 (keeping house) –\> 1 (low free time)
+
+-   2 (working part-time) –\> 2 (mid free time)
+
+-   4 (unemployed) and 5 (retired) –\> 3 (high free time)
+
+-   All others ("with a job but not at work", "in school", and "other") were excluded.
+
+```{r}
+# Recode the variables (collapse into 3 categories + standardize direction)
+GSS$sprtprsn_bin <- car::recode(as.numeric(GSS$sprtprsn),                               
+                                "1=3; 2=2; c(3, 4)=1; else=NA")
+
+GSS$attend_bin <- car::recode(as.numeric(GSS$attend),                               
+                                "c(0, 1, 2)=1; c(3, 4, 5)=2; c(6, 7, 8)=3; else=NA")
+
+GSS$wrkstat_bin <- car::recode(as.numeric(GSS$wrkstat),                               
+                                "c(1, 7)=1; 2=2; c(4, 5)=3; else=NA")
+```
+
+##### Step 3: Create frequency distributions for the newly organized data.
+
+```{r}
+sprt_bin_freq <- descr::freq(ordered(GSS$sprtprsn_bin), plot = F) 
+attend_bin_freq <- descr::freq(ordered(GSS$attend_bin), plot = F)
+wrkstat_bin_freq <- descr::freq(ordered(GSS$wrkstat_bin), plot = F)
+
+print(sprt_bin_freq) 
+print(attend_bin_freq)
+print(wrkstat_bin_freq)
+```
+
+### Part II: Bivariate Analysis
+
+##### Step 1: Bivariate effect of spirituality ($X_1$) on service attendance ($Y$).
+
+```{r}
+summary(lm(attend_bin ~ sprtprsn_bin, data = GSS))
+```
+
+##### Step 2: Bivariate effect of work status ($X_2$) on service attendance ($Y$).
+
+```{r}
+summary(lm(attend_bin ~ wrkstat_bin, data = GSS))
+```
+
+##### Step 3: Bivariate effect of spirituality ($X_1$) on work status ($X_2$).
+
+```{r}
+summary(lm(wrkstat_bin ~ sprtprsn_bin, data = GSS))
+```
+
+### Part III: Conditional Analysis
+
+##### Step 1: Effect of spirituality ($X_1$) on service attendance ($Y$) given each category of work status ($X_2$).
+
+```{r}
+# When work status == 1 
+summary(lm(attend_bin ~ sprtprsn_bin, data = subset(GSS, wrkstat_bin == 1)))
+```
+
+```{r}
+# When work status == 2 
+summary(lm(attend_bin ~ sprtprsn_bin, data = subset(GSS, wrkstat_bin == 2)))
+```
+
+```{r}
+# When work status == 3 
+summary(lm(attend_bin ~ sprtprsn_bin, data = subset(GSS, wrkstat_bin == 3)))
+```
+
+##### Step 2: Effect of work status ($X_2$) on service attendance ($Y$) given each category of spirituality ($X_1$).
+
+```{r}
+# When spirituality == 1 
+summary(lm(attend_bin ~ wrkstat_bin, data = subset(GSS, sprtprsn_bin == 1)))
+```
+
+```{r}
+# When spirituality == 2 
+summary(lm(attend_bin ~ wrkstat_bin, data = subset(GSS, sprtprsn_bin == 2)))
+```
+
+```{r}
+# When spirituality == 3 
+summary(lm(attend_bin ~ wrkstat_bin, data = subset(GSS, sprtprsn_bin == 3)))
+```
+
+### Part IV: Multivariate Analysis
+
+##### Step 1: Correlation matrix (unstandardized).
+
+```{r}
+# Drop NAs from all columns
+gss_cor <- GSS[,c("sprtprsn_bin", "wrkstat_bin", "attend_bin")] %>% drop_na(sprtprsn_bin, wrkstat_bin, attend_bin)
+
+# Create correlation matrix
+cor(gss_cor)
+```
+
+##### Step 2: Regression without interaction.
+
+```{r}
+summary(lm(attend_bin ~ sprtprsn_bin + wrkstat_bin, data = GSS))
+```
+
+##### Step 3: Regression with interaction.
+
+```{r}
+summary(lm(attend_bin ~ sprtprsn_bin*wrkstat_bin, data = GSS))
+```

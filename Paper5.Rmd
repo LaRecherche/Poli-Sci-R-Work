@@ -1,0 +1,266 @@
+---
+title: "Paper 5"
+author: "Linden James"
+date: "`r Sys.Date()`"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+	echo = TRUE,
+	error = TRUE,
+	fig.align = "left",
+	fig.height = 3,
+	fig.width = 5,
+	message = FALSE,
+	warning = FALSE,
+	tidy = TRUE,
+	tidy.opts = list(width.cutoff = 60)
+)
+# Shows 6 sig figs 
+old <- options(pillar.sigfig = 6) 
+
+# To keep for future analyses 
+library(formatR)                # format R code
+library(tidyverse)              # data-cleaning commands
+library(descr)                  # pretty frequency tables 
+library(car)                    # recode variables 
+library(haven)                  # read Stata datasets 
+library(gmodels)                # pretty crosstables 
+```
+
+#### Load + Clean Data
+
+```{r}
+# Load CSV 
+survey_df <- read.csv("/Users/linde/Downloads/POLSGU4710Survey.csv")
+```
+
+Cleaning tasks:
+
+1.  Rename all columns to "timestamp", private", "public", "age", "spirituality", "gender", "free time", "country", and "comments".
+
+2.  Drop "timestamp" and "comments" columns.
+
+3.  Clean the values of each column like so:
+
+    1.  "Never" = 1; "Less often" = 2; "Somewhat often" = 3; "Very often" = 4.
+
+    2.  "Not at all" = 1; "Somewhat" = 2; "Moderately" = 3; "Very" = 4.
+
+    3.  "Very little" = 1; "A small amount" = 2; "A lot" = 3.
+
+    4.  Edit the country names (open a window for this).
+
+4.  Drop the row with the person who wasn't serious + the rows with NAs.
+
+5.  Drop the "country" column.
+
+```{r}
+# Rename columns 
+survey_df <- survey_df %>% set_names(c("timestamp", "public", "private", "age", "spirituality", "gender", "free_time", "country", "comments"))
+
+# Drop the "timestamp" and "comments" columns 
+survey_df <- survey_df %>% select(-timestamp, -comments) 
+
+# Recode public, private, spirituality, and free_time 
+responses_df <- survey_df %>%
+  mutate(
+    public = case_when(
+      public %in% c("Never") ~ 1,
+      public %in% c("Less often (once every few months)") ~ 2,
+      public %in% c("Somewhat often (every few weeks)") ~ 3,
+      public %in% c("Very often (every week)") ~ 4),
+    
+    private = case_when(
+      private %in% c("Never") ~ 1,
+      private %in% c("Less often (once every few months)") ~ 2,
+      private %in% c("Somewhat often (every few weeks)") ~ 3,
+      private %in% c("Very often (every week)") ~ 4),
+    
+    spirituality = case_when(
+      spirituality %in% c("1 - Not at all religious/spiritual") ~ 1,
+      spirituality %in% c("2 - Somewhat religious/spiritual") ~ 2,
+      spirituality %in% c("3 - Moderately religious/spiritual") ~ 3,
+      spirituality %in% c("4 - Very religious/spiritual") ~ 4),
+    
+    gender = case_when(
+      gender %in% c("Female") ~ 1,
+      gender %in% c("Male") ~ 2,
+      gender %in% c("Other") ~ 3), 
+    
+    free_time = case_when(
+      free_time %in% c("Very little (I work/am a student full-time)") ~ 1,
+      free_time %in% c("A small amount (I work/am a student part-time)") ~ 2,
+      free_time %in% c("A lot (I am retired/do not work)") ~ 3))
+
+# Parse strings in "country" 
+# responses_df$country <- utils::edit(survey_df$country) # <- commented out because 
+# it opens a new window and I'm done using it 
+
+# Drop row where the respondent wasn't being serious 
+responses_df <- responses_df[-132, ]
+
+# Drop rows with NA for spirituality (confuses analysis) 
+final_df <- responses_df[-c(27, 35, 47, 102, 136), ]
+
+# Drop country (since it has way too many nominal categories. 
+# if I'm interested in looking at country-specific stats later on, 
+# I'll still have the "final_df".)
+luckmann_df <- final_df %>% select(-country) 
+```
+
+#### Frequency Distributions
+
+```{r}
+# Frequency of public religious activity 
+descr::freq(ordered(luckmann_df$public), plot = F)
+```
+
+```{r}
+# Frequency of private religious activity 
+descr::freq(ordered(luckmann_df$private), plot = F)
+```
+
+```{r}
+# Age group 
+descr::freq(ordered(luckmann_df$age), plot = F)
+```
+
+```{r}
+# Level of spirituality 
+descr::freq(ordered(luckmann_df$spirituality), plot = F)
+```
+
+```{r}
+# Gender 
+descr::freq(ordered(luckmann_df$gender), plot = F)
+```
+
+```{r}
+# Amount of free time 
+descr::freq(ordered(luckmann_df$free_time), plot = F)
+```
+
+#### Recoding (just relevant for gender and age)
+
+```{r}
+# Female 
+luckmann_df$female <- car::recode(as.numeric(luckmann_df$gender), "1 = 1; 2:3 = 0")
+     descr::freq(ordered(luckmann_df$female), plot = F)
+```
+
+```{r}
+# Male 
+luckmann_df$male <- car::recode(as.numeric(luckmann_df$gender), "2 = 1; c(1,3) = 0")
+     descr::freq(ordered(luckmann_df$male), plot = F)
+```
+
+```{r}
+# Age (only keep youth (18-29)) 
+luckmann_df$age_num <- as.numeric(parse_number(as.character(luckmann_df$age)))
+
+luckmann_df$youth <- car::recode(
+  luckmann_df$age_num,
+  "18:29 = 1; 30:55 = 0; 56:70 = 0; 71:200 = 0; else = NA")
+```
+
+#### Correlation Matrix
+
+```{r}
+# Make values numeric 
+factor_cols <- names(luckmann_df)[vapply(luckmann_df, is.factor, logical(1))]
+factor_cols <- setdiff(factor_cols, c("female", "male"))
+
+numluck_df <- luckmann_df %>%
+  mutate(across(all_of(factor_cols), ~ as.numeric(as.character(.x))))
+```
+
+```{r}
+data_cor <- as.data.frame(cbind(numluck_df$public, numluck_df$private, numluck_df$youth, numluck_df$spirituality, numluck_df$female, numluck_df$free_time))
+
+colnames(data_cor)[1] <-"public"
+colnames(data_cor)[2] <-"private"
+colnames(data_cor)[3] <-"youth"
+colnames(data_cor)[4] <-"spirituality" 
+colnames(data_cor)[5] <-"female"
+colnames(data_cor)[6] <-"free time"
+cor(data_cor, use = "complete.obs")
+```
+
+#### Regression Without Interactions
+
+```{r}
+model1 <- lm(spirituality ~ public + private + youth + female + free_time, data = numluck_df)
+
+summary(model1)
+```
+
+#### Regression With Interactions
+
+```{r}
+model2 <- lm(spirituality ~ public*private + public*youth + public*female + public*free_time + private*youth + private*female + private*free_time + youth*female + youth*free_time + female*free_time, data = numluck_df)
+
+summary(model2)
+```
+
+Since my significance threshold is 0.05, the "." next to private:free_time doesn't matter to me, as it represents 0.05\<x\<0.1. So, none of the interaction terms are significant. Thus, I skip past the section "Model 3: omitting the insignificant interactions", and will only perform 1 Chow test comparing Model 1 with Model 2.
+
+#### Chow Test
+
+Using this formula for the F statistic:
+
+$$  F^M_{N-K-M} = \frac{(R^2_{K+M})-R^2_K) / M}{(1-R^2_{K+M}) / N-K-M} $$
+
+where
+
+-   M = Number of interaction variables included in the equation.
+
+-   K = Number of original independent variables +1 (for the constant).
+
+-   N = Number of observations.
+
+-   $R^2_K = R^2$ for the original regression equation (with no interaction terms).
+
+-   $R^2_{K+M} = R^2$ for the regression equation with interaction terms.
+
+Given: M=10; K=5+1=6; N= 148; $R^{2}_{K}$ = 0.7819; $R^{2}_{K+M}$ = 0.7769
+
+then: $$ F(10, 132) = \frac{0.7769 - 0.7819 / 10}{(1 - 0.7769) / 148 - 6 - 10}  = -0.2958 $$
+
+```{r}
+numerator <- (0.7769-0.7819)/10
+denominator <- (1-0.7769)/(148-6-10)
+f_stat <- numerator/denominator 
+
+print(f_stat)
+```
+
+Since \|-0.2958\|\<2.09, I fail to reject the null hypothesis that the equation with 10 interaction terms and the equation with no interaction terms explain the same amount of variance.
+
+Check my work: \<- ask why this value is like 2x what I calculated??
+
+```{r}
+anova(model1, model2)
+```
+
+#### Optional Section bc why not
+
+```{r}
+# Standardize variables
+numluck_df$public_std <- scale(numluck_df$public)
+numluck_df$private_std <- scale(numluck_df$private)
+numluck_df$youth_std <- scale(numluck_df$youth)
+numluck_df$spirituality_std <- scale(numluck_df$spirituality)
+numluck_df$female_std <- scale(numluck_df$female)
+numluck_df$freetime_std <- scale(numluck_df$free_time)
+
+# Standarized multivariate regression
+summary(lm(spirituality_std ~ public_std + private_std + youth_std + female_std + freetime_std, data = numluck_df))
+
+# Standardized bivariate and multivatiate regressions for the relationship between predictors 
+summary(lm(private_std ~ public_std, data = numluck_df))
+summary(lm(youth_std ~ public_std + private_std, data = numluck_df))
+summary(lm(female_std ~ public_std + private_std + youth_std, data = numluck_df))
+summary(lm(freetime_std ~ public_std + private_std + youth_std + female_std, data = numluck_df))
+```
